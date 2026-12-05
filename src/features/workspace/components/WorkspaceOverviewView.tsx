@@ -1,8 +1,8 @@
 import { useTranslation, getLocale } from "@/lib/i18n";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { Team, TeamMember } from "@/features/teams/types";
 import type { Agent } from "@/features/agents/types";
-import type { TaskListItem, TaskStatus } from "@/features/tasks/types";
+import type { TaskCounts, TaskListItem, TaskStatus } from "@/features/tasks/types";
 import { formatTaskTime, taskStatusLabels, taskTitle } from "@/features/tasks/utils/taskPresentation";
 import { EmptyState, Icon } from "@/components/ui";
 import chatgptLogo from "@/assets/image/agent-logo/chatgpt.svg";
@@ -18,6 +18,12 @@ interface WorkspaceOverviewViewProps {
   tasks: TaskListItem[];
   tasksLoading: boolean;
   tasksError: string | null;
+  status: TaskStatus | "all";
+  onStatusChange: (status: TaskStatus | "all") => void;
+  taskCounts?: TaskCounts;
+  hasMoreTasks: boolean;
+  loadingMoreTasks: boolean;
+  onLoadMoreTasks: () => void;
   onSelectTask: (taskId: number) => void;
   onManageTeams: () => void;
   onManageAgents: () => void;
@@ -29,25 +35,21 @@ interface WorkspaceOverviewViewProps {
 
 export default function WorkspaceOverviewView({
   team, members, agents, workspaceLoading,
-  workspaceError, tasks, tasksLoading, tasksError, onSelectTask,
+  workspaceError, tasks, tasksLoading, tasksError, status, onStatusChange, taskCounts,
+  hasMoreTasks, loadingMoreTasks, onLoadMoreTasks, onSelectTask,
   onManageTeams, onManageAgents, onGuide, onInvite, onRetryTasks,
   unreadTaskIds,
 }: WorkspaceOverviewViewProps) {
   const { t, i18n } = useTranslation();
-  const [status, setStatus] = useState<TaskStatus | "all">("all");
   const taskTableRef = useRef<HTMLTableElement>(null);
   const ready = team !== null && !workspaceLoading && !workspaceError;
   const onlineAgents = agents.filter((agent) => agent.status === "ONLINE");
-  const tasksReady = team !== null && !tasksLoading && !tasksError;
-  const pendingTasks = tasks.filter((task) => task.status === "PENDING");
+  // 대기 요청 수는 불러온 목록이 아니라 서버 집계 사용
+  const pendingCount = team !== null && taskCounts ? taskCounts.byStatus.PENDING : null;
   const pendingCaption = !team ? t("팀을 선택하면 대기 요청을 확인할 수 있어요.")
-    : tasksError ? t("요청 현황을 불러오지 못했어요.")
-      : tasksLoading ? t("대기 요청을 확인하고 있어요.")
-        : pendingTasks.length > 0 ? t("Agent의 수락을 기다리는 요청이 있어요.") : t("수락을 기다리는 요청이 없어요.");
-  const visibleTasks = useMemo(
-    () => status === "all" ? tasks : tasks.filter((task) => task.status === status),
-    [tasks, status],
-  );
+    : pendingCount === null ? (tasksError ? t("요청 현황을 불러오지 못했어요.") : t("대기 요청을 확인하고 있어요."))
+      : pendingCount > 0 ? t("Agent의 수락을 기다리는 요청이 있어요.") : t("수락을 기다리는 요청이 없어요.");
+  const visibleTasks = tasks;
   const owners = new Map(members.map((member) => [member.userId, member.nickname || member.name]));
   const agentTools = new Map(agents.map((agent) => [agent.agentId, agent.toolType]));
   const sortedAgents = [...agents].sort((a, b) => Number(b.status === "ONLINE") - Number(a.status === "ONLINE"));
@@ -114,16 +116,16 @@ export default function WorkspaceOverviewView({
           </div>
         </section>
 
-        <section className="overview-summary-card overview-pending-summary" aria-labelledby="overview-pending-summary-title" aria-busy={tasksLoading}>
+        <section className="overview-summary-card overview-pending-summary" aria-labelledby="overview-pending-summary-title" aria-busy={team !== null && pendingCount === null && !tasksError}>
           <div className="overview-summary-header">
             <h2 id="overview-pending-summary-title">{t("수락 대기 요청")}</h2>
           </div>
           <p className="overview-pending-caption">{pendingCaption}</p>
           <div className="overview-pending-bottom">
             <p className="overview-pending-value">
-              {tasksReady ? pendingTasks.length : "—"}<span>{t("건")}</span>
+              {pendingCount ?? "—"}<span>{t("건")}</span>
             </p>
-            <button type="button" className="overview-summary-action" onClick={() => setStatus("PENDING")} disabled={!tasksReady || pendingTasks.length === 0}>{t("요청 확인하기")}<Icon name="arrow" size={17} /></button>
+            <button type="button" className="overview-summary-action" onClick={() => onStatusChange("PENDING")} disabled={!pendingCount}>{t("요청 확인하기")}<Icon name="arrow" size={17} /></button>
           </div>
         </section>
       </div>
@@ -131,12 +133,12 @@ export default function WorkspaceOverviewView({
       <section className="overview-content-card overview-task-panel" aria-labelledby="overview-conversations-title">
         <header className="overview-section-heading">
           <div className="overview-card-title">
-            <div><h2 id="overview-conversations-title">{t("최근 Agent 대화")}</h2><span className="overview-count">{tasksLoading ? "…" : tasks.length}</span></div>
+            <div><h2 id="overview-conversations-title">{t("최근 Agent 대화")}</h2><span className="overview-count">{taskCounts?.total ?? (tasksLoading ? "…" : tasks.length)}</span></div>
             <p>{t("작업 요청과 진행 상황")}</p>
           </div>
           <label className="overview-task-filter">
             <span className="sr-only">{t("작업 상태 필터")}</span>
-            <select value={status} onChange={(event) => setStatus(event.target.value as TaskStatus | "all")}>
+            <select value={status} onChange={(event) => onStatusChange(event.target.value as TaskStatus | "all")}>
               <option value="all">{t("모든 상태")}</option>
               {Object.entries(taskStatusLabels).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
             </select>
@@ -194,6 +196,7 @@ export default function WorkspaceOverviewView({
                       </td>
                     </tr>)}</tbody>
                   </table>
+                  {hasMoreTasks && <div className="overview-task-more"><button type="button" className="button button-secondary button-small" onClick={onLoadMoreTasks} disabled={loadingMoreTasks}>{loadingMoreTasks ? t("불러오는 중") : t("작업 더 보기")}</button></div>}
                 </div>}
         </div>
       </section>

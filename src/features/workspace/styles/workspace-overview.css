@@ -172,6 +172,7 @@
 .workspace-dashboard .overview-task-content > .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .workspace-dashboard .overview-task-content > .overview-inline-error { flex-wrap: wrap; align-content: center; }
 .workspace-dashboard .overview-task-list { flex: 1; min-width: 0; border-top: 1px solid var(--workspace-divider); }
+.workspace-dashboard .overview-task-more { display: flex; justify-content: center; padding: 14px 0 4px; }
 .workspace-dashboard .overview-task-table { width: 100%; min-width: 0; table-layout: fixed; border-collapse: collapse; font-size: clamp(11px, 1.6cqw, 14px); text-align: left; }
 .workspace-dashboard .overview-task-table th { padding: clamp(8px, 1.4cqw, 12px) clamp(3px, 1cqw, 12px); background: color-mix(in srgb, var(--color-workspace) 80%, white); color: var(--workspace-muted); font-size: clamp(10px, 1.48cqw, 13px); font-weight: 600; border-bottom: 1px solid var(--workspace-divider); overflow-wrap: anywhere; }
 .workspace-dashboard .overview-task-table th:first-child { width: 30%; }
