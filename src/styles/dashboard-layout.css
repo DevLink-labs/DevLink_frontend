@@ -146,6 +146,9 @@ div.workspace-dashboard.app-shell.is-sidebar-collapsed { --dashboard-sidebar-wid
 .workspace-dashboard .dashboard-task-failed { color: #9b4242; background: #fceeee; border-color: #edcccc; }
 .workspace-dashboard .dashboard-task-rejected { color: #606773; background: #f0f1f4; border-color: #d7dae0; }
 .workspace-dashboard .dashboard-chat-empty { display: grid; justify-items: center; gap: 7px; padding: 28px 12px; color: var(--workspace-outline); text-align: center; }
+.workspace-dashboard .dashboard-chat-more { display: block; width: 100%; padding: 8px 10px; color: var(--workspace-muted); font-size: 11px; text-align: center; background: transparent; border: 0; border-radius: 8px; cursor: pointer; }
+.workspace-dashboard .dashboard-chat-more:hover:not(:disabled) { background: var(--workspace-divider); }
+.workspace-dashboard .dashboard-chat-more:disabled { cursor: default; opacity: 0.6; }
 .workspace-dashboard .dashboard-chat-empty p { margin: 3px 0 0; color: var(--workspace-muted); font-size: 11px; }
 .workspace-dashboard .dashboard-chat-error { margin: 0 7px 9px; padding: 10px; color: var(--workspace-muted); background: var(--color-workspace); border-radius: 8px; font-size: 11px; }
 .workspace-dashboard .dashboard-chat-error p { margin: 0 0 4px; }

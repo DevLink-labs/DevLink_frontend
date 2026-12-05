@@ -47,18 +47,67 @@ export function mergeHistoryData(history, live) {
   };
 }
 
-export function mergeTaskList(existing, task) {
-  return [...existing.filter((item) => item.taskId !== task.taskId), task].sort((left, right) =>
-    (right.lastActivityAt || right.createdAt).localeCompare(left.lastActivityAt || left.createdAt)
-    || right.taskId - left.taskId);
+function compareTasks(left, right) {
+  return taskActivity(right).localeCompare(taskActivity(left)) || right.taskId - left.taskId;
 }
 
-export function mergeTaskSnapshots(tasks, snapshots, startedAt, teamId) {
+export function mergeTaskList(existing, task, status = null) {
+  const rest = existing.filter((item) => item.taskId !== task.taskId);
+  // 상태 필터 목록에서는 상태가 달라진 작업 제외
+  if (status && task.status !== status) return rest.length === existing.length ? existing : rest;
+  return [...rest, task].sort(compareTasks);
+}
+
+export function mergeTaskSnapshots(tasks, snapshots, startedAt, teamId, status = null) {
   let merged = tasks;
   for (const snapshot of Object.values(snapshots ?? {})) {
-    if (snapshot.task.teamId === teamId && snapshot.receivedAt >= startedAt) merged = mergeTaskList(merged, snapshot.task);
+    if (snapshot.task.teamId === teamId && snapshot.receivedAt >= startedAt) merged = mergeTaskList(merged, snapshot.task, status);
   }
   return merged;
+}
+
+// 불러온 페이지를 하나의 목록으로 합침. 페이지 사이 중복은 앞쪽 항목만 남기고 최근 활동순 정렬
+export function flattenTaskPages(data) {
+  const tasks = new Map();
+  for (const page of data?.pages ?? []) {
+    for (const task of page.items) {
+      if (!tasks.has(task.taskId)) tasks.set(task.taskId, task);
+    }
+  }
+  return [...tasks.values()].sort(compareTasks);
+}
+
+// 페이지 단위 목록에 작업 한 건 반영. 페이지 커서는 그대로 유지
+export function mergeTaskPages(data, task, status = null) {
+  if (!data?.pages.length) return data;
+  let found = false;
+  const pages = data.pages.map((page) => {
+    const items = page.items.filter((item) => item.taskId !== task.taskId);
+    if (items.length === page.items.length) return page;
+    found = true;
+    return { ...page, items };
+  });
+  if (status && task.status !== status) return found ? { ...data, pages } : data;
+  if (!found && pages.at(-1).hasNext) {
+    // 아직 불러오지 않은 뒤쪽 페이지에 속하는 작업은 그 페이지를 불러올 때 표시
+    const last = flattenTaskPages(data).at(-1);
+    if (last && compareTasks(task, last) > 0) return data;
+  }
+  pages[0] = { ...pages[0], items: [task, ...pages[0].items] };
+  return { ...data, pages };
+}
+
+// 불러온 목록들에서 가장 최근 활동 시각. 변경분 조회와 읽음 기준에 사용
+export function latestTaskActivity(lists) {
+  let latest = "";
+  for (const data of lists) {
+    for (const page of data?.pages ?? []) {
+      for (const task of page.items) {
+        if (taskActivity(task) > latest) latest = taskActivity(task);
+      }
+    }
+  }
+  return latest;
 }
 
 export function taskReadStorageKey(userId) {

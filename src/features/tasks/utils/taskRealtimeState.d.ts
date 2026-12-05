@@ -1,5 +1,5 @@
 import type { InfiniteData } from "@tanstack/react-query";
-import type { TaskEvent, TaskHistory, TaskListItem } from "../types";
+import type { TaskEvent, TaskHistory, TaskListItem, TaskRecentResponse, TaskStatus } from "../types";
 import type { Agent } from "@/features/agents/types";
 
 export function mergeAgentPresence(agent: Agent, latest: { agent?: Partial<Agent>; status: Agent["status"]; lastSeenAt: string | null }): Agent;
@@ -23,8 +23,12 @@ export function latestSequence(history?: InfiniteData<TaskHistory, string | null
 export function verifiedSequence(history?: InfiniteData<TaskHistory, string | null>, live?: TaskLiveHistory): string;
 export function mergeLiveHistory(current: TaskLiveHistory | undefined, events: TaskEvent[], metadata?: TaskHistory, metadataSequence?: string): TaskLiveHistory;
 export function mergeHistoryData(history: InfiniteData<TaskHistory, string | null> | undefined, live?: TaskLiveHistory): InfiniteData<TaskHistory, string | null> | undefined;
-export function mergeTaskList(existing: TaskListItem[], task: TaskListItem): TaskListItem[];
-export function mergeTaskSnapshots(tasks: TaskListItem[], snapshots: Record<string, { task: TaskListItem; receivedAt: number }> | undefined, startedAt: number, teamId: number | null): TaskListItem[];
+export type TaskListData = InfiniteData<TaskRecentResponse, string | null>;
+export function mergeTaskList(existing: TaskListItem[], task: TaskListItem, status?: TaskStatus | null): TaskListItem[];
+export function mergeTaskSnapshots(tasks: TaskListItem[], snapshots: Record<string, { task: TaskListItem; receivedAt: number }> | undefined, startedAt: number, teamId: number | null, status?: TaskStatus | null): TaskListItem[];
+export function flattenTaskPages(data: TaskListData | undefined): TaskListItem[];
+export function mergeTaskPages<T extends TaskListData | undefined>(data: T, task: TaskListItem, status?: TaskStatus | null): T;
+export function latestTaskActivity(lists: Array<TaskListData | undefined>): string;
 export function taskReadStorageKey(userId: number): string;
 export function taskReadKey(teamId: number, taskId: number): string;
 export function taskActivity(task: TaskListItem): string;

@@ -7,7 +7,8 @@ import WorkspaceOverviewView from "@/features/workspace/components/WorkspaceOver
 import WorkspaceSettingsView from "@/features/workspace/components/WorkspaceSettingsView";
 import WorkspaceDesignView from "@/features/workspace/components/WorkspaceDesignView";
 import TaskConversationView from "@/features/tasks/components/TaskConversationView";
-import { useTeamTasks } from "@/features/tasks/hooks/useTasks";
+import { useTeamTaskCounts, useTeamTasks } from "@/features/tasks/hooks/useTasks";
+import type { TaskStatus } from "@/features/tasks/types";
 import { useTaskRealtime } from "@/features/tasks/hooks/useTaskRealtime.js";
 import TeamsPanel from "@/features/teams/components/TeamsPanel";
 import AgentsPanel from "@/features/agents/components/AgentsPanel";
@@ -32,6 +33,7 @@ export default function WorkspacePage({ user, initialTeamId, initialView = "work
   const [view, setView] = useState(initialView);
   const [conversation, setConversation] = useState<{ teamId: number; taskId: number } | null>(null);
   const [dashboardRequest, setDashboardRequest] = useState(0);
+  const [taskStatus, setTaskStatus] = useState<TaskStatus | "all">("all");
   const [autoRefresh, setAutoRefresh] = useState(() => {
     try {
       return localStorage.getItem(`devlink:${user.userId}:auto-refresh`) !== "off";
@@ -73,8 +75,26 @@ export default function WorkspacePage({ user, initialTeamId, initialView = "work
   );
   const tasksLoading = selectedTeamId !== null && tasksQuery.isPending;
   const tasksError = tasksQuery.error instanceof Error ? tasksQuery.error.message : null;
+  // 팀 스페이스에 표시할 수락 대기·진행 중 작업은 전체 목록과 별도로 조회
+  const pendingQuery = useTeamTasks(user.userId, selectedTeamId, autoRefresh, "PENDING");
+  const progressQuery = useTeamTasks(user.userId, selectedTeamId, autoRefresh, "IN_PROGRESS");
+  const activeTasks = useMemo(
+    () => taskAccessDenied ? [] : [...(pendingQuery.data ?? []), ...(progressQuery.data ?? [])],
+    [taskAccessDenied, pendingQuery.data, progressQuery.data],
+  );
+  const activeTasksLoading = selectedTeamId !== null && (pendingQuery.isPending || progressQuery.isPending);
+  const activeTasksUnavailable = taskAccessDenied
+    || (pendingQuery.isError && !pendingQuery.data) || (progressQuery.isError && !progressQuery.data);
+  // 대시보드 목록은 선택한 상태만 서버에서 조회
+  const overviewQuery = useTeamTasks(user.userId, selectedTeamId, autoRefresh, taskStatus === "all" ? null : taskStatus);
+  const overviewTasks = useMemo(
+    () => taskAccessDenied ? [] : overviewQuery.data ?? [],
+    [taskAccessDenied, overviewQuery.data],
+  );
+  const countsQuery = useTeamTaskCounts(user.userId, selectedTeamId, autoRefresh);
+  const taskCounts = taskAccessDenied ? undefined : countsQuery.data;
   const selectedTaskId = conversation?.teamId === selectedTeamId ? conversation.taskId : null;
-  const unreadTaskIds = new Set(tasks.filter((task) => realtime.isUnread(task.teamId, task.taskId)).map((task) => task.taskId));
+  const unreadTaskIds = new Set([...tasks, ...overviewTasks].filter((task) => realtime.isUnread(task.teamId, task.taskId)).map((task) => task.taskId));
   const unreadCount = teams.reduce((count, team) => count + (realtime.unreadByTeam[String(team.teamId)] ?? 0), 0);
 
   useEffect(() => {
@@ -165,20 +185,20 @@ export default function WorkspacePage({ user, initialTeamId, initialView = "work
   }, [members, agents, i18n.language]);
 
   const sceneConnections = useMemo(
-    () => getAgentSessionConnections(tasks, selectedTeamId, sceneMembers),
-    [tasks, selectedTeamId, sceneMembers],
+    () => getAgentSessionConnections(activeTasks, selectedTeamId, sceneMembers),
+    [activeTasks, selectedTeamId, sceneMembers],
   );
 
   const agentActivities = useMemo(
     () => getAgentTaskActivities({
-      tasks,
+      tasks: activeTasks,
       teamId: selectedTeamId,
       agentIds: agents.map((agent) => String(agent.agentId)),
-      loading: tasksLoading,
-      unavailable: taskAccessDenied || (tasksQuery.isError && !tasksQuery.data),
+      loading: activeTasksLoading,
+      unavailable: activeTasksUnavailable,
       translateTitle: t,
     }),
-    [tasks, selectedTeamId, agents, tasksLoading, taskAccessDenied, tasksQuery.isError, tasksQuery.data, t],
+    [activeTasks, selectedTeamId, agents, activeTasksLoading, activeTasksUnavailable, t],
   );
 
   const canInvite = selectedTeam?.myRole === "OWNER" && !teamsLoading && !workspaceLoading;
@@ -215,6 +235,10 @@ export default function WorkspacePage({ user, initialTeamId, initialView = "work
           onRefresh={refreshAll}
           onReturnToScene={showScene}
           taskList={tasks}
+          taskCount={taskCounts?.total}
+          hasMoreTasks={tasksQuery.hasNextPage}
+          loadingMoreTasks={tasksQuery.isFetchingNextPage}
+          onLoadMoreTasks={() => { void tasksQuery.fetchNextPage(); }}
           tasksLoading={tasksLoading}
           tasksError={tasksError}
           selectedTaskId={selectedTaskId}
@@ -226,9 +250,13 @@ export default function WorkspacePage({ user, initialTeamId, initialView = "work
             {view === "workspace" && <WorkspaceOverviewView
               team={selectedTeam} members={members} agents={agents}
               workspaceLoading={workspaceLoading || sceneStatus === "loading"} workspaceError={!!workspaceError}
-              tasks={tasks} tasksLoading={tasksLoading} tasksError={tasksError} onSelectTask={selectTask}
+              tasks={overviewTasks} tasksLoading={selectedTeamId !== null && overviewQuery.isPending}
+              tasksError={overviewQuery.error instanceof Error ? overviewQuery.error.message : null} onSelectTask={selectTask}
+              status={taskStatus} onStatusChange={setTaskStatus} taskCounts={taskCounts}
+              hasMoreTasks={overviewQuery.hasNextPage} loadingMoreTasks={overviewQuery.isFetchingNextPage}
+              onLoadMoreTasks={() => { void overviewQuery.fetchNextPage(); }}
               onManageTeams={() => setView("teams")} onManageAgents={() => setView("agents")}
-              onGuide={() => setView("guide")} onInvite={openTeamInvite} onRetryTasks={() => { void tasksQuery.refetch(); }}
+              onGuide={() => setView("guide")} onInvite={openTeamInvite} onRetryTasks={() => { void overviewQuery.refetch(); }}
               unreadTaskIds={unreadTaskIds}
             />}
             <div hidden={view !== "teams"}>

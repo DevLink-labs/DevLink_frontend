@@ -387,7 +387,8 @@ function ConversationContent({ userId, userEmail, agents, teamId, taskId, autoRe
       await Promise.all([
         detailQuery.refetch(),
         historyQuery.refetch(),
-        queryClient.invalidateQueries({ queryKey: taskKeys.list(userId, teamId), exact: true }),
+        queryClient.invalidateQueries({ queryKey: taskKeys.changes(userId, teamId), exact: true }),
+        queryClient.invalidateQueries({ queryKey: taskKeys.counts(userId, teamId), exact: true }),
       ]);
     },
   });

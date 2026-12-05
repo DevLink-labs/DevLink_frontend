@@ -35,13 +35,15 @@ export interface TaskListItem {
   lastActivityAt: string | null;
 }
 
-export interface TaskListResponse {
+export interface TaskRecentResponse {
   items: TaskListItem[];
-  page: number;
-  size: number;
-  totalElements: number;
-  totalPages: number;
+  nextCursor: string | null;
   hasNext: boolean;
+}
+
+export interface TaskCounts {
+  total: number;
+  byStatus: Record<TaskStatus, number>;
 }
 
 export interface TaskDetail extends TaskListItem {

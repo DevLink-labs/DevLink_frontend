@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { QueryClient } from "@tanstack/react-query";
-import { mergeAgentPresence, latestSequence, verifiedSequence, mergeEvents, mergeLiveHistory, mergeHistoryData, mergeTaskSnapshots, observeTask, readTask, taskIsUnread, taskReadKey, taskReadStorageKey, mergeReadStates } from "./taskRealtimeState.js";
+import { mergeAgentPresence, latestSequence, verifiedSequence, mergeEvents, mergeLiveHistory, mergeHistoryData, mergeTaskSnapshots, mergeTaskPages, flattenTaskPages, latestTaskActivity, observeTask, readTask, taskIsUnread, taskReadKey, taskReadStorageKey, mergeReadStates } from "./taskRealtimeState.js";
 
 const event = (sequence) => ({ eventId: sequence, sequence, eventType: "QUESTION", message: sequence, createdAt: `2026-11-11T01:00:${sequence}` });
 const task = (taskId, teamId = 1, activity = "2026-11-11T01:00:00") => ({ taskId, teamId, createdAt: "2026-11-10T00:00:00", lastActivityAt: activity, status: "IN_PROGRESS" });
@@ -43,6 +43,45 @@ test("늦게 도착한 목록 GET이 진행 중 수신된 새 작업을 지우�
     4: { task: task(4, 2), receivedAt: 102 },
   };
   assert.deepEqual(mergeTaskSnapshots([task(1)], snapshots, 100, 1).map((item) => item.taskId), [2, 1]);
+});
+
+test("상태 필터 목록에는 조회 중 상태가 바뀐 작업을 남기지 않음", () => {
+  const snapshots = {
+    1: { task: { ...task(1), status: "COMPLETED" }, receivedAt: 101 },
+    2: { task: task(2), receivedAt: 101 },
+  };
+  assert.deepEqual(mergeTaskSnapshots([task(1)], snapshots, 100, 1, "IN_PROGRESS").map((item) => item.taskId), [2]);
+});
+
+test("실시간 작업을 페이지 목록에 반영해도 다음 페이지 커서를 보존하고 최근 활동순으로 표시", () => {
+  const first = { items: [task(3, 1, "2026-11-11T03:00:00"), task(2, 1, "2026-11-11T02:00:00")], nextCursor: "c1", hasNext: true };
+  const second = { items: [task(1, 1, "2026-11-11T01:00:00")], nextCursor: null, hasNext: false };
+  const data = { pages: [first, second], pageParams: [null, "c1"] };
+  const merged = mergeTaskPages(data, task(1, 1, "2026-11-11T04:00:00"));
+  assert.deepEqual(flattenTaskPages(merged).map((item) => item.taskId), [1, 3, 2]);
+  assert.deepEqual(merged.pages.map((item) => item.nextCursor), ["c1", null]);
+  assert.equal(merged.pageParams, data.pageParams);
+  assert.equal(data.pages[1].items.length, 1);
+  assert.equal(latestTaskActivity([merged, undefined]), "2026-11-11T04:00:00");
+  assert.equal(mergeTaskPages(undefined, task(1)), undefined);
+});
+
+test("아직 불러오지 않은 뒤쪽 페이지의 작업은 끼워 넣지 않고 불러온 마지막 작업은 유지", () => {
+  const data = { pages: [{ items: [task(3, 1, "2026-11-11T03:00:00"), task(2, 1, "2026-11-11T02:00:00")], nextCursor: "c1", hasNext: true }], pageParams: [null] };
+  assert.equal(mergeTaskPages(data, task(1, 1, "2026-11-11T01:00:00")), data);
+  const progressed = mergeTaskPages(data, { ...task(2, 1, "2026-11-11T02:00:00"), status: "COMPLETED" });
+  assert.deepEqual(flattenTaskPages(progressed).map((item) => [item.taskId, item.status]), [[3, "IN_PROGRESS"], [2, "COMPLETED"]]);
+  const complete = { pages: [{ ...data.pages[0], nextCursor: null, hasNext: false }], pageParams: [null] };
+  assert.deepEqual(flattenTaskPages(mergeTaskPages(complete, task(1, 1, "2026-11-11T01:00:00"))).map((item) => item.taskId), [3, 2, 1]);
+});
+
+test("상태 필터 페이지 목록은 상태가 맞는 작업만 유지하고 페이지 사이 중복 제거", () => {
+  const data = { pages: [{ items: [task(2), task(1)], nextCursor: null, hasNext: false }], pageParams: [null] };
+  const removed = mergeTaskPages(data, { ...task(2), status: "COMPLETED" }, "IN_PROGRESS");
+  assert.deepEqual(flattenTaskPages(removed).map((item) => item.taskId), [1]);
+  assert.equal(mergeTaskPages(data, { ...task(9), status: "COMPLETED" }, "IN_PROGRESS"), data);
+  const duplicated = { pages: [{ items: [task(2, 1, "2026-11-11T05:00:00")] }, { items: [task(2), task(1)] }], pageParams: [null, "c1"] };
+  assert.deepEqual(flattenTaskPages(duplicated).map((item) => [item.taskId, item.lastActivityAt]), [[2, "2026-11-11T05:00:00"], [1, "2026-11-11T01:00:00"]]);
 });
 
 test("최초 목록은 읽음 기준점으로 두고 이후 새 메시지와 새 세션은 미확인 표시", () => {

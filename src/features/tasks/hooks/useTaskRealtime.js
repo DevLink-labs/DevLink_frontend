@@ -6,7 +6,7 @@ import { agentKeys } from "@/features/agents/hooks/useAgents";
 import { teamKeys } from "@/features/teams/hooks/useTeams";
 import { taskKeys } from "../utils/taskKeys.js";
 import { compareSequences } from "../utils/taskSequence.js";
-import { mergeAgentPresence, mergeLiveHistory, mergeReadStates, mergeTaskList, observeTask, readTask, taskIsUnread, taskReadKey, taskReadStorageKey } from "../utils/taskRealtimeState.js";
+import { latestTaskActivity, mergeAgentPresence, mergeLiveHistory, mergeReadStates, mergeTaskPages, observeTask, readTask, taskIsUnread, taskReadKey, taskReadStorageKey } from "../utils/taskRealtimeState.js";
 
 function parseReads(value) {
   try {
@@ -97,7 +97,7 @@ export function useTaskRealtime({ userId, autoRefresh = true, onError, onComplet
     let checkingSession = false;
     const abort = new AbortController();
     const presence = new Map();
-    const initializedTeams = new Set();
+    const readBaselines = new Map();
     const seenEvents = new Set();
     const taskStatuses = new Map();
 
@@ -119,11 +119,17 @@ export function useTaskRealtime({ userId, autoRefresh = true, onError, onComplet
     function observeList(query) {
       const key = query.queryKey;
       if (key[0] !== "workspace" || key[1] !== userId) return;
-      if (key[2] === "tasks" && key[4] === "list" && Array.isArray(query.state.data)) {
-        const initial = !initializedTeams.has(key[3]);
-        initializedTeams.add(key[3]);
-        query.state.data.forEach((task) => observeCompletion(task));
-        updateReads((current) => query.state.data.reduce((next, task) => observeTask(next, task, null, initial), current));
+      if (key[2] === "tasks" && key[4] === "list" && Array.isArray(query.state.data?.pages)) {
+        const tasks = query.state.data.pages.flatMap((page) => page.items);
+        // 전체 목록을 처음 받은 시점을 팀의 읽음 기준으로 저장
+        if (key.length === 5 && !readBaselines.has(key[3])) readBaselines.set(key[3], latestTaskActivity([query.state.data]));
+        const baseline = readBaselines.get(key[3]);
+        tasks.forEach((task) => observeCompletion(task));
+        // 기준 시점 전에 만들어진 작업은 뒤 페이지에서 처음 불러와도 읽은 것으로 기록
+        updateReads((current) => tasks.reduce(
+          (next, task) => observeTask(next, task, null, baseline === undefined || task.createdAt <= baseline),
+          current,
+        ));
       }
       if (key[2] === "agents" && key[3] === "team" && Array.isArray(query.state.data)) {
         const data = query.state.data;
@@ -153,7 +159,9 @@ export function useTaskRealtime({ userId, autoRefresh = true, onError, onComplet
       if (!active || !handlers.current.autoRefresh) return;
       void client.invalidateQueries({
         queryKey: taskKeys.all(userId),
-        predicate: (query) => query.queryKey[4] === "list" || query.queryKey[4] === "detail",
+        // 불러온 목록은 유지하고 변경분만 조회. 아직 받지 못한 목록은 처음부터 조회
+        predicate: (query) => ["detail", "changes", "counts"].includes(query.queryKey[4])
+          || (query.queryKey[4] === "list" && query.state.data === undefined),
         refetchType: "active",
       });
       void client.refetchQueries({
@@ -193,7 +201,14 @@ export function useTaskRealtime({ userId, autoRefresh = true, onError, onComplet
           ...current,
           [String(task.taskId)]: { task, sequence: event?.sequence ?? previous?.sequence ?? "0", receivedAt: Date.now() },
         }));
-        client.setQueryData(taskKeys.list(userId, task.teamId), (current) => current ? mergeTaskList(current, task) : undefined);
+        // 전체 목록과 상태 필터 목록 모두에 반영
+        for (const list of client.getQueryCache().findAll({ queryKey: taskKeys.list(userId, task.teamId) })) {
+          client.setQueryData(list.queryKey, (current) => mergeTaskPages(current, task, list.queryKey[5] ?? null));
+        }
+        // 새 작업이나 상태 변경이면 상태별 개수 갱신
+        if (!event || event.eventType === "CREATED" || event.eventType === "STATUS_CHANGED") {
+          void client.invalidateQueries({ queryKey: taskKeys.counts(userId, task.teamId), exact: true });
+        }
         client.setQueryData(taskKeys.detail(userId, task.teamId, task.taskId), (current) => current ? task : undefined);
       }
       if (event && client.getQueryState(taskKeys.history(userId, task.teamId, task.taskId))) {

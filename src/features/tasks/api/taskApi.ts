@@ -1,5 +1,5 @@
 import { apiClient } from "@/lib/apiClient";
-import type { TaskAcceptance, TaskDetail, TaskHistory, TaskListItem, TaskListResponse } from "../types";
+import type { TaskAcceptance, TaskCounts, TaskDetail, TaskHistory, TaskRecentResponse, TaskStatus } from "../types";
 import { compareSequences } from "../utils/taskPresentation";
 
 function teamTasksPath(teamId: number): string {
@@ -7,8 +7,21 @@ function teamTasksPath(teamId: number): string {
 }
 
 export const taskApi = {
-  listTasks: (teamId: number, page = 0, signal?: AbortSignal) =>
-    apiClient.get<TaskListResponse>(`${teamTasksPath(teamId)}?page=${page}&size=100`, signal),
+  // 최근 활동순 목록. cursor는 다음 페이지, updatedAfter는 해당 시각 이후 변경분 조회
+  listRecentTasks: (
+    teamId: number,
+    options: { status?: TaskStatus | null; cursor?: string | null; updatedAfter?: string; size?: number } = {},
+    signal?: AbortSignal,
+  ) => {
+    const params = new URLSearchParams({ size: String(options.size ?? 30) });
+    if (options.status) params.set("status", options.status);
+    if (options.cursor) params.set("cursor", options.cursor);
+    if (options.updatedAfter) params.set("updatedAfter", options.updatedAfter);
+    return apiClient.get<TaskRecentResponse>(`${teamTasksPath(teamId)}/recent?${params}`, signal);
+  },
+
+  getTaskCounts: (teamId: number, signal?: AbortSignal) =>
+    apiClient.get<TaskCounts>(`${teamTasksPath(teamId)}/counts`, signal),
 
   getTaskDetail: (teamId: number, taskId: number, signal?: AbortSignal) =>
     apiClient.get<TaskDetail>(`${teamTasksPath(teamId)}/${taskId}`, signal),
@@ -35,26 +48,6 @@ export const taskApi = {
     return apiClient.get<TaskHistory>(`${teamTasksPath(teamId)}/${taskId}/events?${params}`, signal);
   },
 };
-
-export async function getAllTeamTasks(teamId: number, signal?: AbortSignal): Promise<TaskListItem[]> {
-  const tasks = new Map<number, TaskListItem>();
-  let page = 0;
-  let hasNext = true;
-
-  // 생성순 페이지를 모두 읽은 뒤 최근 활동순으로 정렬
-  while (hasNext) {
-    const response = await taskApi.listTasks(teamId, page, signal);
-    for (const task of response.items) tasks.set(task.taskId, task);
-    hasNext = response.hasNext;
-    page += 1;
-  }
-
-  return [...tasks.values()].sort((left, right) => {
-    const leftActivity = left.lastActivityAt || left.createdAt;
-    const rightActivity = right.lastActivityAt || right.createdAt;
-    return rightActivity.localeCompare(leftActivity) || right.taskId - left.taskId;
-  });
-}
 
 export async function getTaskUpdates(
   teamId: number,

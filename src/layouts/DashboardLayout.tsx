@@ -26,6 +26,10 @@ interface DashboardLayoutProps {
   onRefresh: () => void;
   onReturnToScene: () => void;
   taskList?: TaskListItem[];
+  taskCount?: number;
+  hasMoreTasks?: boolean;
+  loadingMoreTasks?: boolean;
+  onLoadMoreTasks?: () => void;
   tasksLoading?: boolean;
   tasksError?: string | null;
   selectedTaskId?: number | null;
@@ -318,7 +322,8 @@ function DashboardSidebarTooltip({ sidebar }: { sidebar: RefObject<HTMLElement |
 export default function DashboardLayout({
   children, view, onViewChange, teams, selectedTeamId, teamsLoading,
   workspaceLoading, onSelectTeam, onRefresh, onReturnToScene,
-  taskList = [], tasksLoading = false, tasksError = null,
+  taskList = [], taskCount, hasMoreTasks = false, loadingMoreTasks = false, onLoadMoreTasks,
+  tasksLoading = false, tasksError = null,
   selectedTaskId = null, onSelectTask,
   unreadTaskIds, unreadByTeam,
   demo = false,
@@ -373,7 +378,7 @@ export default function DashboardLayout({
         {!demo && <button type="button" className={`nav-item${view === "tree" ? " active" : ""}`} onClick={() => changeView("tree")} aria-current={view === "tree" ? "page" : undefined} aria-label={t("소스코드 맵")} {...hint(t("소스코드 맵"))}><Icon name="activity" size={19} /><span>{t("소스코드 맵")}</span></button>}
       </nav>
       {!collapsed && <section className="dashboard-chats" aria-label={t("최근 채팅")}>
-        <div className="dashboard-chats-heading"><h2>{t("최근 채팅")}</h2><span>{taskList.length}</span>{tasksLoading && <span className="dashboard-chat-updating" role="status">{t("갱신 중")}</span>}</div>
+        <div className="dashboard-chats-heading"><h2>{t("최근 채팅")}</h2><span>{taskCount ?? taskList.length}</span>{tasksLoading && <span className="dashboard-chat-updating" role="status">{t("갱신 중")}</span>}</div>
         {tasksError && <div className="dashboard-chat-error" role="status"><p>{t("채팅을 불러오지 못했어요.")}</p><button type="button" onClick={onRefresh} disabled={tasksLoading} aria-label={t("채팅 다시 불러오기")} title={t("채팅 다시 불러오기")}>{t("다시 불러오기")}</button></div>}
         <div className="dashboard-chat-list">
           {taskList.map((task) => {
@@ -384,6 +389,7 @@ export default function DashboardLayout({
               <span className="dashboard-chat-title">{unread && <span className="dashboard-unread-dot" aria-hidden="true" />}<ChatSessionTitle title={taskTitle(task, t)} active={active} visible={!mobile || menuOpen} /><span className={`dashboard-task-badge dashboard-task-${task.status.toLowerCase()}`}>{t(taskStatusLabels[task.status])}</span></span>
             </button>;
           })}
+          {hasMoreTasks && <button type="button" className="dashboard-chat-more" onClick={onLoadMoreTasks} disabled={loadingMoreTasks}>{loadingMoreTasks ? t("불러오는 중") : t("작업 더 보기")}</button>}
           {taskList.length === 0 && !tasksError && <div className="dashboard-chat-empty" title={emptyChatMessage}><Icon name="book" size={23} /><p>{emptyChatMessage}</p></div>}
         </div>
       </section>}
